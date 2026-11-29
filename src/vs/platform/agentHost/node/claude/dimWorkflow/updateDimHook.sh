@@ -10,26 +10,30 @@
 # editor's file-open path), not hard-coded here.
 #
 # Inputs (set by the caller):
-#   cwd          - the workspace root, so git sees the project repository
 #   DIM_DIM_DIR  - directory the ".dim" records are written under: the workspace's
 #                  ".dim" records folder. Records mirror the repo-relative path of
-#                  each changed file with a ".dim" suffix: src/foo.ts -> $DIM_DIM_DIR/src/foo.ts.dim
+#                  each changed file with a ".dim" suffix: src/foo.ts -> $DIM_DIM_DIR/src/foo.ts.dim. The hook works
+#                  from its parent folder (the workspace), whatever folder the agent
+#                  was in when it finished.
 
 # The shared per-file generator sits next to this script (in the bundled build and
 # in the materialized CLI-terminal plugin, both scripts live in the same folder).
 generator="$(dirname "$0")/generateDimDiagram.sh"
-
-if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-	echo "Not a git repository; skipping .dim update."
-	exit 0
-fi
 
 if [ -z "$DIM_DIM_DIR" ]; then
 	echo "DIM_DIM_DIR is not set; skipping .dim update."
 	exit 0
 fi
 
-root=$(pwd)
+# The workspace is the folder that holds the records folder. Work from there, not from
+# the agent's current folder: the hook runs wherever the agent's shell last was (a
+# subfolder, or the records folder itself), and from there every source file would look
+# deleted and the sweep below would remove every record.
+root=$(dirname "$DIM_DIM_DIR")
+if ! cd "$root" 2>/dev/null || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+	echo "Not a git repository; skipping .dim update."
+	exit 0
+fi
 
 # A new records folder ignores itself in git via its own ".gitignore", matching the
 # default of the "dim.diagrams.gitignore" setting (which the editor then applies on
@@ -45,6 +49,8 @@ fi
 # gone, and each big-picture record that links to a file that is gone, as it describes code
 # that no longer exists (asking its question again draws it anew). The changes view is
 # left alone: it is redrawn by its own generator, and it shows deleted files on purpose.
+# A per-file record's Markdown README ("<file>.md" beside it) goes with it; a big
+# picture's is kept, as the user may have written notes or a plan in it.
 find "$DIM_DIM_DIR" -type f -name '*.dim' | while IFS= read -r record; do
 	rel=${record#"$DIM_DIM_DIR/"}
 	case "$rel" in
@@ -62,7 +68,7 @@ find "$DIM_DIM_DIR" -type f -name '*.dim' | while IFS= read -r record; do
 		*)
 			source=${rel%.dim}
 			source=${source%%#*}
-			[ -e "$root/$source" ] || rm -f "$record"
+			[ -e "$root/$source" ] || rm -f "$record" "${record%.dim}.md"
 			;;
 	esac
 done
@@ -136,12 +142,12 @@ jobs=$(printf '%s\n' "$files" | while IFS= read -r path; do
 		kind=$(printf '%s' "$focus" | sed 's/.*"kind":"\([a-z]*\)".*/\1/')
 		symbol=$(printf '%s' "$focus" | sed 's/.*"symbol":"\([^"]*\)".*/\1/')
 		if [ -n "$symbol" ] && ! grep -qwF -- "${symbol##*.}" "$root/$path"; then
-			rm -f "$record"
+			rm -f "$record" "${record%.dim}.md"
 			continue
 		fi
 		case "$kind" in
 			class | function | attribute) printf '%s\t%s\t%s\n' "$path" "$kind" "$symbol" ;;
-			*) rm -f "$record" ;;
+			*) rm -f "$record" "${record%.dim}.md" ;;
 		esac
 	done
 done)

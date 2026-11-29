@@ -61,11 +61,13 @@ export interface IDimRecord {
 	 */
 	readonly sourceHash?: string;
 	/**
-	 * A short, plain-English overview of what the source file does, shown in the
-	 * viewer's always-available "README" view. Written by the generator alongside the
-	 * diagrams; omitted on a freshly seeded or failed record, in which case the viewer
-	 * shows a "being generated" placeholder message instead. Optional so seeded and
-	 * legacy records keep parsing.
+	 * A short Markdown overview of what the source file does, for the viewer's
+	 * always-available "README" view. Written by the generator alongside the diagrams;
+	 * omitted on a freshly seeded or failed record. The viewer copies it into a Markdown
+	 * file beside the record (`foo.ts.md`), which is what it shows and the user edits;
+	 * a newer overview replaces that file only while the user has not edited it (see
+	 * `dimReadme.ts` in the `mermaid-markdown-features` extension). Optional so seeded
+	 * and legacy records keep parsing.
 	 */
 	readonly readme?: string;
 	/**

@@ -22,8 +22,11 @@ export interface IDimDrawnElement {
 	readonly receiver?: string;
 }
 
-/** An identifier, as the first capture of a match. */
-const identifier = '[A-Za-z_$][\\w$]*';
+/**
+ * A name as a diagram draws it: letters, digits, `_` and `$`. Unlike most languages'
+ * identifiers it may start with a digit (`2fa`, `3dMode`), as a diagram's names can.
+ */
+const identifier = '[\\w$]+';
 
 /**
  * The names a click could refer to, most specific first: `Box.member` and `member` for
@@ -94,15 +97,16 @@ function cleanNodeName(node: string): string {
 
 /**
  * The identifier of a class member row: `+save(record): void` → `save`,
- * `-state: State` → `state`, `String name` → `name`.
+ * `-state: State` → `state`, `+readme?: string` → `readme`, `readonly id: string` → `id`,
+ * `String name` → `name`.
  */
 function memberIdentifier(member: string): string | undefined {
-	const text = member.replace(/^[+\-#~]\s*/, '').replace(/[$*]/g, '').trim();
+	const text = member.replace(/^[+\-#~]\s*/, '').replace(/^(?:(?:readonly|static|abstract|public|private|protected|async)\s+)+/, '').replace(/[$*]/g, '').trim();
 	const call = new RegExp(`(?<name>${identifier})\\s*\\(`).exec(text)?.groups?.name;
 	if (call) {
 		return call;
 	}
-	const typed = new RegExp(`^(?<name>${identifier})\\s*:`).exec(text)?.groups?.name;
+	const typed = new RegExp(`^(?<name>${identifier})\\s*[?!]?\\s*:`).exec(text)?.groups?.name;
 	if (typed) {
 		return typed;
 	}

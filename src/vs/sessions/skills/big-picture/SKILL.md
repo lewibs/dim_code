@@ -1,6 +1,6 @@
 ---
 name: big-picture
-description: Answer questions about how code spanning several files works with a Dim big-picture diagram. Use whenever the user asks how a feature, flow, system or set of components works, fits together, manages or handles something, or asks you to "show me", "walk me through" or "explain" one, and the answer could be shown as a diagram (architecture, call flow, data flow, lifecycle, states), but no single file explains it well. Also use it when the user is debugging a problem that crosses components (state falling out of sync, messages not arriving, a cache going stale) and wants to understand the flow before fixing it. Writes a .dim record to .dim/big_picture/ and opens it for the user.
+description: Answer questions about how code spanning several files works with a Dim big-picture diagram. Use whenever the user asks how a feature, flow, system or set of components works, fits together, manages or handles something, or asks you to "show me", "walk me through" or "explain" one, and the answer could be shown as a diagram (architecture, call flow, data flow, lifecycle, states), but no single file explains it well. Also use it when the user is debugging a problem that crosses components (state falling out of sync, messages not arriving, a cache going stale) and wants to understand the flow before fixing it. Writes a .dim record and its Markdown README to .dim/big_picture/ and opens it for the user.
 ---
 
 # Big-picture diagrams in Dim
@@ -23,7 +23,7 @@ The question doesn't have to say "how does X work". These all count:
 
 Signs that no single file answers it: the flow crosses a process or layer boundary (workbench ↔ extension host ↔ webview, main ↔ renderer, client ↔ server), or the same state is kept in several places that have to agree.
 
-Before writing a new record, list `.dim/big_picture/`. If a record already covers the topic, open it. Update it first if the code it describes has changed.
+Before writing a new record, list `.dim/big_picture/`. If a record already covers the topic, open it. Update it first if the code it describes has changed. The user may have edited its README (to correct it, or to keep notes or a plan there): read it first and edit it in place, keeping what they wrote, rather than writing it over.
 
 ## Where it goes
 
@@ -38,12 +38,15 @@ If `<workspaceFolder>/.dim/` doesn't exist yet, create it with a `.gitignore` ho
 
 ## What goes in it
 
-The file is JSON, the same format as a per-file record, without `source` or `sourceHash`:
+A big picture is two files side by side with the same name: the README in Markdown, `<topic-slug>.md`, and the diagrams in the `.dim` record, `<topic-slug>.dim`.
+
+The README is an ordinary Markdown file. Dim shows it rendered in the viewer's README view, and the user edits it there (or in any Markdown editor, such as Obsidian), so it can grow into their notes or a plan. Write it for a reader: say what question the record answers and what each diagram shows. Then walk through the flow or structure in a few short paragraphs, naming the real classes and functions in `code`. End with a **Files** list of the workspace-relative paths involved, each with a few words on its role. Links to files are relative to the README (`[chatView.ts](../../src/vs/workbench/contrib/chat/browser/chatView.ts)`) or to the workspace folder, and open the file when clicked. Task lists (`- [ ]`) can be checked off in the viewer.
+
+The record is JSON, the same format as a per-file record, without `source`, `sourceHash` or `readme`:
 
 ```json
 {
 	"version": 1,
-	"readme": "What these diagrams show, in plain English…",
 	"diagrams": [
 		{
 			"type": "sequenceDiagram",
@@ -59,11 +62,10 @@ The file is JSON, the same format as a per-file record, without `source` or `sou
 }
 ```
 
-- **`readme`**: plain text, not Markdown. It's shown as written, with line breaks kept. Say what question the record answers and what each diagram shows. Then walk through the flow or structure in a few short paragraphs, naming the real classes and functions. End with a "Files:" list of the workspace-relative paths involved, one per line, each with a few words on its role.
 - **`diagrams`**: as many as genuinely help, usually one or two. Each needs a `type` (one of `classDiagram`, `sequenceDiagram`, `flowchart`, `stateDiagram`, `erDiagram`), a `label` (`Structure`, `Sequence`, `Logic`, `States` or `Data`, matching the type), and `mermaid` source. Pick the kind and draw it following the `diagram-writing` skill and its per-kind files. Use the code's real identifiers.
 - **`links`**: these are what make the diagram useful across files. Add an entry for every box, participant and call drawn, each with its workspace-relative `file`, so a click opens that file's own Dim view. `kind` is `class`, `function`, `attribute` or `file` (use `file` for a box that stands for a whole module). A link can also name the `view` it opens on (`readme`, a diagram type, or `raw`) and, with `line` and `endLine`, the exact lines it points at, which open raw with those lines selected. Give each link a `detail`: one sentence on what the element does, shown in a card when the pointer rests on it. See the `diagram-writing` skill's links section.
 
-Read the code before you draw. Every name in the diagram must exist, and every `file` must be a real path. Check that the JSON is valid (for example with `python3 -m json.tool <file>`) before opening it.
+Read the code before you draw. Every name in the diagram must exist, and every `file` must be a real path. Check that the record's JSON is valid (for example with `python3 -m json.tool <file>`) before opening it.
 
 ## Show it to the user
 

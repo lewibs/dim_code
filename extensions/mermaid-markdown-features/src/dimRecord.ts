@@ -365,3 +365,17 @@ export function parseDimReadme(content: string): string | undefined {
 		return undefined;
 	}
 }
+
+/**
+ * The hash of the README text a record's `readme` revises (`readmeBase`): the generator
+ * hands the README file's text to Claude to correct, and stamps the record with its hash,
+ * so the revision is only put into the file while it still holds that text.
+ */
+export function parseDimReadmeBase(content: string): string | undefined {
+	try {
+		const parsed = JSON.parse(content) as { readmeBase?: unknown };
+		return typeof parsed.readmeBase === 'string' && parsed.readmeBase.length > 0 ? parsed.readmeBase : undefined;
+	} catch {
+		return undefined;
+	}
+}

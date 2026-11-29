@@ -25,6 +25,8 @@ export interface IDimWebviewView {
 	readonly text?: string;
 	/** Set when `text` is a stand-in because the file has no overview yet. */
 	readonly placeholder?: boolean;
+	/** Set on a `text` view kept in a Markdown file, which the user can edit in place. */
+	readonly editable?: boolean;
 	/** On the README view of a test file: its tests, shown as a table under the overview. */
 	readonly tests?: readonly IDimTestCase[];
 	/** On the README view: the files that import the file, listed under "Used By". */
@@ -313,7 +315,7 @@ export function getMermaidEditorHtml(webview: vscode.Webview, extensionUri: vsco
 	// in place. `type="application/json"` is a data block (not executed), and
 	// `<`/`>`/`&` are escaped so the payload cannot break out of the script element.
 	const viewData = views.length > 0
-		? jsonDataBlock('dim-views', nonce, views.map(v => ({ label: v.label, mermaid: v.mermaid, text: v.text, placeholder: v.placeholder, links: v.links, changes: v.changes, isNew: v.isNew })))
+		? jsonDataBlock('dim-views', nonce, views.map(v => ({ label: v.label, mermaid: v.mermaid, text: v.text, placeholder: v.placeholder, editable: v.editable, links: v.links, changes: v.changes, isNew: v.isNew })))
 		: '';
 	// The words of the card that describes a diagram element on hover (Dim editor only).
 	const hoverLabels = clickable ? jsonDataBlock('dim-hover-labels', nonce, {
@@ -384,7 +386,7 @@ export function getMermaidEditorHtml(webview: vscode.Webview, extensionUri: vsco
 			<meta charset="UTF-8">
 			<meta name="viewport" content="width=device-width, initial-scale=1.0">
 			<title>Mermaid Diagram</title>
-			<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-${nonce}'; style-src ${webview.cspSource} 'unsafe-inline'; font-src data:;" />
+			<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https:; script-src 'nonce-${nonce}'; style-src ${webview.cspSource} 'unsafe-inline'; font-src data:;" />
 			<link rel="stylesheet" type="text/css" href="${codiconsUri}">
 			<style>
 				html, body {
@@ -422,6 +424,111 @@ export function getMermaidEditorHtml(webview: vscode.Webview, extensionUri: vsco
 				.dim-readme-text {
 					white-space: pre-wrap;
 					word-break: break-word;
+				}
+				/* The README rendered as Markdown. Clicking it edits the whole README's Markdown. */
+				.dim-readme-text.dim-md {
+					white-space: normal;
+				}
+				.dim-md-editable {
+					min-height: 4em;
+					cursor: text;
+				}
+				.dim-md-editable:focus-visible,
+				.dim-md-block:focus-visible {
+					outline: 1px solid var(--vscode-focusBorder);
+					outline-offset: 2px;
+				}
+				.dim-md-block {
+					border-radius: 4px;
+				}
+				.dim-md-block > :first-child {
+					margin-top: 0;
+				}
+				.dim-md-block > :last-child {
+					margin-bottom: 0;
+				}
+				.dim-md-block + .dim-md-block {
+					margin-top: 0.9em;
+				}
+				.dim-md h1, .dim-md h2, .dim-md h3, .dim-md h4 {
+					font-weight: 600;
+					line-height: 1.3;
+				}
+				.dim-md h1 { font-size: 1.6em; }
+				.dim-md h2 { font-size: 1.3em; }
+				.dim-md h3 { font-size: 1.15em; }
+				.dim-md ul, .dim-md ol {
+					padding-left: 1.6em;
+				}
+				.dim-md li:has(> input[type="checkbox"]) {
+					list-style: none;
+					margin-left: -1.3em;
+				}
+				.dim-md input[type="checkbox"] {
+					margin: 0 0.4em 0 0;
+					vertical-align: middle;
+					cursor: pointer;
+				}
+				.dim-md a {
+					color: var(--vscode-textLink-foreground);
+					cursor: pointer;
+				}
+				.dim-md code {
+					font-family: var(--vscode-editor-font-family);
+					font-size: 0.92em;
+					padding: 1px 4px;
+					border-radius: 3px;
+					background: var(--vscode-textCodeBlock-background);
+				}
+				.dim-md pre {
+					padding: 8px 12px;
+					border-radius: 4px;
+					overflow-x: auto;
+					background: var(--vscode-textCodeBlock-background);
+				}
+				.dim-md pre code {
+					padding: 0;
+					background: none;
+				}
+				.dim-md blockquote {
+					margin: 0;
+					padding-left: 12px;
+					border-left: 3px solid var(--vscode-textBlockQuote-border);
+					color: var(--vscode-descriptionForeground);
+				}
+				.dim-md table {
+					border-collapse: collapse;
+				}
+				.dim-md th, .dim-md td {
+					padding: 4px 8px;
+					border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+				}
+				.dim-md hr {
+					border: none;
+					border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+				}
+				.dim-md img {
+					max-width: 100%;
+				}
+				/* The README being edited: its whole Markdown source, as in a text editor. */
+				.dim-md-input {
+					display: block;
+					box-sizing: border-box;
+					width: calc(100% + 24px);
+					min-height: 12em;
+					margin: 0 -12px;
+					padding: 8px 12px;
+					resize: none;
+					overflow: hidden;
+					font-family: var(--vscode-editor-font-family);
+					font-size: var(--vscode-editor-font-size);
+					line-height: 1.5;
+					tab-size: 4;
+					color: var(--vscode-editor-foreground);
+					background: var(--vscode-editor-background);
+					border: 1px solid var(--vscode-focusBorder);
+					border-radius: 4px;
+					outline: none;
 				}
 				/* A test file's README holds a five-column table, so it gets more room. */
 				.dim-readme.dim-readme-wide {
@@ -952,6 +1059,9 @@ export function getMermaidEditorHtml(webview: vscode.Webview, extensionUri: vsco
 					stroke: var(--dim-change) !important;
 					stroke-width: 2px !important;
 				}
+				.dim-change-removed.dim-change-line {
+					stroke-dasharray: 6 4;
+				}
 			</style>
 		</head>
 		<body data-dim-clickable="${clickable}" data-dim-index="${index}" data-vscode-context='${JSON.stringify({ preventDefaultContextMenuItems: true, mermaidWebviewId: diagramId })}' data-vscode-mermaid-webview-id="${diagramId}">
@@ -969,7 +1079,7 @@ export function getMermaidEditorHtml(webview: vscode.Webview, extensionUri: vsco
 			</pre>
 			<div class="dim-readme${testsSection ? ' dim-readme-wide' : ''}"${initialIsReadme ? '' : ' style="display: none;"'}>
 				${statusBanner}
-				<div class="dim-readme-text${readmePlaceholder ? ' dim-readme-placeholder' : ''}">${escapeHtmlText(readmeText)}</div>
+				<div class="dim-readme-text${readmePlaceholder ? ' dim-readme-placeholder' : ''}" data-edit-label="${escapeHtmlText(vscode.l10n.t("Edit README"))}">${escapeHtmlText(readmeText)}</div>
 				${usedBySection}
 				${testsSection}
 			</div>

@@ -7,6 +7,7 @@ import { buildMermaidConfig, createMermaidErrorElement, loadExtensionConfig, mar
 import { VsCodeMermaidThemeTracker } from '../shared/vsCodeTheme';
 import { DimChange, DimHoverLabels, DimLink, DimNavigate, enhanceDiagramClickability, enhanceDiagramHovers, markDiagramChanges } from './dimClickable';
 import { roundDiagramBoxes, withDimDiagramLayout } from './dimDiagramStyle';
+import { DimReadmeEditor } from './dimReadmeEditor';
 import { VsCodeApi } from './vscodeApi';
 
 interface PanZoomState {
@@ -446,7 +447,7 @@ async function rerenderMermaidDiagram(
  * switches between these by index via a `dimSelectDiagram` message. Returns an empty
  * array when the block is absent or malformed.
  */
-function readDimViews(): Array<{ mermaid?: string; text?: string; placeholder?: boolean; links?: DimLink[]; changes?: DimChange[]; isNew?: boolean }> {
+function readDimViews(): Array<{ mermaid?: string; text?: string; placeholder?: boolean; editable?: boolean; links?: DimLink[]; changes?: DimChange[]; isNew?: boolean }> {
 	const dataElement = document.getElementById('dim-views');
 	if (!dataElement) {
 		return [];
@@ -632,6 +633,11 @@ export async function initializeMermaidWebview(vscode: VsCodeApi, options?: PanZ
 		});
 	}
 
+	// The README renders as Markdown and, when it is kept in a file, is edited in place.
+	const readmeText = document.querySelector<HTMLElement>('.dim-readme-text');
+	const readmeView = readDimViews().find(view => typeof view.text === 'string');
+	const readmeEditor = readmeText && readmeView ? new DimReadmeEditor(readmeText, readmeView.text ?? '', !!readmeView.editable, message => vscode.postMessage(message)) : undefined;
+
 	// The README's "Used By" buttons open the file that imports this one.
 	for (const button of document.querySelectorAll<HTMLButtonElement>('.dim-used-by button')) {
 		button.addEventListener('click', () => vscode.postMessage({ type: 'dimOpenUser', uri: button.dataset.uri }));
@@ -642,6 +648,8 @@ export async function initializeMermaidWebview(vscode: VsCodeApi, options?: PanZ
 	window.addEventListener('message', event => {
 		if (event.data?.type === 'dimStatus') {
 			applyDimStatus(event.data.status);
+		} else if (event.data?.type === 'dimReadmeText') {
+			readmeEditor?.setText(event.data.text);
 		} else if (event.data?.type === 'dimReview' && reviewBar) {
 			reviewBar.hidden = !event.data.pending;
 			for (const button of reviewButtons) {
@@ -821,14 +829,9 @@ export async function initializeMermaidWebview(vscode: VsCodeApi, options?: PanZ
 			}
 			shownIndex = message.index;
 			if (typeof selected.text === 'string') {
-				// Show the README overview and hide the diagram surface and its controls.
-				// Only the text is swapped; the status banner above it stays as it is.
+				// Show the README and hide the diagram surface and its controls. There is one
+				// README, which the README editor keeps up to date, so nothing is swapped.
 				if (readmeEl) {
-					const textEl = readmeEl.querySelector<HTMLElement>('.dim-readme-text');
-					if (textEl) {
-						textEl.textContent = selected.text;
-						textEl.classList.toggle('dim-readme-placeholder', !!selected.placeholder);
-					}
 					readmeEl.style.display = '';
 				}
 				wrapper.style.display = 'none';

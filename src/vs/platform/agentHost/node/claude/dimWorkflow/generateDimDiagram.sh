@@ -277,11 +277,24 @@ if [ -z "$DIM_START_COMMAND" ] && ! command -v claude >/dev/null 2>&1; then
 	[ -f "$OUT" ] || writeEmptyRecord
 	exit 3
 fi
+# Claude Code takes a run whose environment says it is inside VS Code (TERM_PROGRAM=vscode
+# and the VSCODE_* handles Dim inherits from the editor it was started from) to be running
+# in that editor's terminal, and connects to it or installs its extension there through the
+# `code` CLI, which opens a VS Code window. These headless runs belong to no editor: drop
+# those variables and turn Claude's editor integration off.
+detachFromEditor() {
+	for name in $(env | sed -n 's/^\(VSCODE_[A-Za-z0-9_]*\)=.*/\1/p'); do
+		unset "$name"
+	done
+	unset TERM_PROGRAM TERM_PROGRAM_VERSION CLAUDE_CODE_SSE_PORT
+	export CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1 CLAUDE_CODE_AUTO_CONNECT_IDE=false
+}
+
 # Claude runs in the workspace folder with only the read-only tools it reads the code
 # with, and none of the user's MCP servers. Each run may spend at most DIM_DIAGRAM_BUDGET
 # US dollars (default 1); one that would spend more fails, and the file stays as it was.
 runClaude() {
-	(cd "$root" && sh -c "${DIM_START_COMMAND:-claude} \"\$@\"" claude "$@" \
+	(detachFromEditor && cd "$root" && sh -c "${DIM_START_COMMAND:-claude} \"\$@\"" claude "$@" \
 		--tools Read,Grep,Glob --allowedTools Read,Grep,Glob --strict-mcp-config \
 		--max-budget-usd "${DIM_DIAGRAM_BUDGET:-1}")
 }
@@ -422,6 +435,33 @@ CHANGES: this file is new since $newSince. The viewer shows the whole diagram as
 		;;
 esac
 
+# The README the user reads now ("<file>.md" beside the record; see dimReadme.ts in the
+# editor extension), without its front matter, normalized the way the editor hashes it:
+# no carriage returns, no trailing spaces, no leading or trailing blank lines. The user
+# may have written or edited it, so Claude is asked to revise it with the fewest edits
+# that make it correct rather than write a new one. The record is stamped with its hash
+# (`readmeBase`), and the editor only puts the revision into the file while the file still
+# holds this text, so an edit made while this run lasts is never lost.
+readmeFile="${OUT%.dim}.md"
+currentReadme=""
+readmeBase=""
+if [ -f "$readmeFile" ]; then
+	currentReadme=$(tr -d '\r' < "$readmeFile" \
+		| awk 'NR == 1 && /^---[ \t]*$/ { inFrontMatter = 1; next } inFrontMatter && /^---[ \t]*$/ { inFrontMatter = 0; next } !inFrontMatter { print }' \
+		| sed 's/[[:space:]]*$//' | sed '/./,$!d')
+	[ -n "$currentReadme" ] && readmeBase=$(printf '%s' "$currentReadme" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+fi
+readmeRule='- "readme" is a short Markdown description of THIS file (prose, with `code` for identifiers; no headings): what it is for, the role/intent of its main class, functions or module, the responsibility it owns and the problem it solves (not just a restatement of its name). Keep it to a few sentences.'
+readmeBlock=""
+if [ -n "$currentReadme" ]; then
+	readmeRule='- "readme" is the file'"'"'s README, given below as CURRENT README. The user reads it and may have written or edited it. Return it with the fewest edits that make it correct for the current code: change only statements that are now wrong or outdated, and add a sentence only for an important part of the code it says nothing about. Keep everything else exactly as written: wording, formatting, order, links, notes, plans and task lists. Do not rephrase, reorder or tidy text that is still correct. If nothing in it is wrong, return it unchanged, character for character. Only if it says nothing about the file at all, write a short Markdown description of the file (prose, with `code` for identifiers; no headings) after what is there.'
+	readmeBlock="
+--- BEGIN CURRENT README ---
+$currentReadme
+--- END CURRENT README ---
+"
+fi
+
 prompt=$(cat <<PROMPT_HEADER
 You document source files shown inside an IDE. For the file named below, do two things: (1) write a plain-English description of what the file is for and the role/intent of its main class, functions or module, and (2) draw the Mermaid diagrams of THIS code, one for each kind that applies, each inclusive of everything the code touches.
 
@@ -431,7 +471,7 @@ ${skillGeneral}
 For the kind(s) you choose, follow that kind's skill below (match the catalog label to its skill heading):
 ${skillSections}
 Output rules:
-- "readme" is a plain-text description (no markdown) of THIS file: what it is for, the role/intent of its main class, functions or module, the responsibility it owns and the problem it solves (not just a restatement of its name). Keep it to a few sentences.
+${readmeRule}
 - "type" MUST be exactly the catalog's Mermaid keyword for the kind (e.g. "stateDiagram", even though its source begins "stateDiagram-v2").
 - "label" MUST be exactly one of: ${catalogLabels} (matching the type you chose).
 - "mermaid" MUST be valid Mermaid source beginning with the diagram's keyword.
@@ -441,7 +481,7 @@ Output rules:
   {"readme":"..."${testsShape},"diagrams":[{"type":"classDiagram","label":"Structure","mermaid":"classDiagram\n ...","links":[{"label":"Foo","symbol":"Foo","kind":"class","file":"$REL","detail":"One sentence on what Foo does."}]${changesShape}},{"type":"sequenceDiagram","label":"Sequence","mermaid":"sequenceDiagram\n ...","links":[]}]}
 ${focusBlock}${testsBlock}${changesBlock}
 File: $REL (absolute path: $SRC). The workspace is the current directory.
-
+${readmeBlock}
 Before drawing, use your Read, Grep and Glob tools to read the code:
 - Read the WHOLE file, page by page when it is long; never draw from part of it.
 - Find and read the definition of every type, base class, interface and service the file uses (follow its imports, then theirs, as deep as needed), so you can draw each one whole and put inherited members on the parent that declares them.
@@ -589,9 +629,12 @@ skillField=""
 # file changes (see updateDimHook.sh). The kind and symbol are plain dotted identifiers.
 focusField=""
 [ -n "$focusBlock" ] && focusField=" \"focus\": {\"kind\": \"$FOCUS_KIND\", \"symbol\": \"$FOCUS_SYMBOL\"},"
+# Which README text the reply's readme revises (see where it is read above).
+readmeField=""
+[ -n "$readmeBase" ] && readmeField=" \"readmeBase\": \"$readmeBase\","
 linksField=" \"linksHash\": \"$(printf '%s\n' "$result" | hashLinkedFiles)\","
 tmp="$OUT.tmp.$$"
 printf '%s\n' "$result" \
-	| sed "1 s|{|{\"version\": 1, \"source\": \"$REL\", \"sourceHash\": \"$srcHash\",$skillField$linksField$diffField$focusField$testsField|" \
+	| sed "1 s|{|{\"version\": 1, \"source\": \"$REL\", \"sourceHash\": \"$srcHash\",$skillField$linksField$diffField$focusField$readmeField$testsField|" \
 	> "$tmp" && mv "$tmp" "$OUT"
 echo "generateDimDiagram: generated diagram and overview for $REL"

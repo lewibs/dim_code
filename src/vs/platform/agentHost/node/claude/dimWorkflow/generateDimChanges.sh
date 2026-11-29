@@ -88,8 +88,21 @@ if [ -z "$DIM_START_COMMAND" ] && ! command -v claude >/dev/null 2>&1; then
 	echo "generateDimChanges: claude CLI not found."
 	exit 3
 fi
+# Claude Code takes a run whose environment says it is inside VS Code (TERM_PROGRAM=vscode
+# and the VSCODE_* handles Dim inherits from the editor it was started from) to be running
+# in that editor's terminal, and connects to it or installs its extension there through the
+# `code` CLI, which opens a VS Code window. These headless runs belong to no editor: drop
+# those variables and turn Claude's editor integration off.
+detachFromEditor() {
+	for name in $(env | sed -n 's/^\(VSCODE_[A-Za-z0-9_]*\)=.*/\1/p'); do
+		unset "$name"
+	done
+	unset TERM_PROGRAM TERM_PROGRAM_VERSION CLAUDE_CODE_SSE_PORT
+	export CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL=1 CLAUDE_CODE_AUTO_CONNECT_IDE=false
+}
+
 runClaude() {
-	sh -c "${DIM_START_COMMAND:-claude} \"\$@\"" claude "$@"
+	(detachFromEditor && sh -c "${DIM_START_COMMAND:-claude} \"\$@\"" claude "$@")
 }
 
 # While Claude draws, keep a status file in the records folder's ".updating" folder, so the
@@ -142,7 +155,7 @@ ${skillGeneral}
 ${skillsHint}
 
 Output rules:
-- "readme" is plain text (no markdown). Start with one or two sentences on what the changes do as a whole. Then a paragraph on the surrounding code they fit into: what starts the flow, which parts take part, and where it ends. Then a short paragraph per area of change saying what changed, why it matters, and what it affects around it, naming the real classes and functions. End with a "Files:" list of each changed file (workspace-relative path), one per line, with a few words on what changed in it.
+- "readme" is Markdown (prose, with `code` for identifiers; no headings). Start with one or two sentences on what the changes do as a whole. Then a paragraph on the surrounding code they fit into: what starts the flow, which parts take part, and where it ends. Then a short paragraph per area of change saying what changed, why it matters, and what it affects around it, naming the real classes and functions. End with a "Files:" bullet list of each changed file (workspace-relative path in `code`), with a few words on what changed in it.
 - Each diagram has "type" (the catalog's Mermaid keyword, e.g. "stateDiagram"), "label" (the catalog's label for that kind), "mermaid" (valid Mermaid source beginning with its keyword) and "links".
 - "links" maps every box, member, participant and message drawn to its code: {"label": ..., "symbol": ..., "kind": "class"|"function"|"attribute"|"file", "file": "<workspace-relative path>", "detail": "<one sentence on what it does, or for a changed element, what the change does>"}.
 - Mark the changes as the skill's "Showing changes" section says: a "changes" list on each diagram naming every added, changed and removed element, and each removed element kept drawn inside "%% dim:removed" / "%% dim:end" lines. Elements of a new file are "added". Context elements get no marks.

@@ -32,10 +32,11 @@ const boundAttr = 'dimClickBound';
 
 /**
  * How a drawn element is shown: `node` is a box (its shape is filled), `text` a line of
- * text inside or beside one (a member row, a message, an edge label), and `line` a
- * sequence message's arrow.
+ * text inside or beside one (a member row, or a message or edge label with no arrow
+ * found for it), `label` the text over an arrow (a message, an edge label), and `line`
+ * that arrow. A change colors an arrow, never the text over it.
  */
-type DimElementRole = 'node' | 'text' | 'line';
+type DimElementRole = 'node' | 'text' | 'label' | 'line';
 
 /** Receives each element {@link visitDiagramElements} finds, with what it stands for. */
 type DimElementVisitor = (el: Element, target: DimNavigateTarget, role: DimElementRole) => void;
@@ -117,7 +118,9 @@ export function enhanceDiagramClickability(root: HTMLElement, navigate: DimNavig
 
 /**
  * Colors the elements of a rendered diagram that changed since the diff base: green for
- * added, yellow for changed, red (and struck through) for removed. Each change names an
+ * added, yellow for changed, red (and struck through, or dashed for an arrow) for
+ * removed. A changed message or edge is shown by its arrow, arrowhead included, not by
+ * the text over it. Each change names an
  * element the way a link does (see "Showing changes" in the `diagram-writing` skill); a
  * member is matched only by its qualified `Box.member` name, so a same-named member of
  * another box is never colored by mistake. Safe to call after every (re-)render.
@@ -133,11 +136,72 @@ export function markDiagramChanges(root: HTMLElement, changes: readonly DimChang
 	}
 	const byLabel = new Map(changes.map(change => [change.label, change.change]));
 	visitDiagramElements(svg, (el, target, role) => {
+		if (role === 'label') {
+			return; // its arrow shows the change
+		}
 		const change = changeOf(target, byLabel, isNew);
 		if (change) {
+			// Read before marking: a changed arrow is drawn thicker.
+			const width = role === 'line' ? parseFloat(getComputedStyle(el).strokeWidth) || 1 : 1;
 			el.classList.add('dim-change', `dim-change-${change}`, `dim-change-${role}`);
+			if (role === 'line') {
+				colorArrowheads(svg, el, change, width);
+			}
 		}
 	});
+}
+
+/**
+ * Points a changed arrow at copies of its arrowhead markers drawn in the change's color.
+ * Markers are shared by every arrow that uses them, so they cannot be colored in place. A
+ * copy's shapes are solid in the change color, even a head drawn hollow (a class diagram's
+ * inheritance triangle), so a changed arrow's head stands out. A marker sized by its arrow's stroke width
+ * would grow with the thicker changed arrow, so its copy is fixed at the size it had.
+ * Safe to call again on the same arrow.
+ *
+ * @param width The arrow's stroke width before it was marked.
+ */
+function colorArrowheads(svg: SVGSVGElement, arrow: Element, change: DimChange['change'], width: number): void {
+	for (const attribute of ['marker-start', 'marker-end']) {
+		const id = /#(?<id>[^)"']+)/.exec(arrow.getAttribute(attribute) ?? '')?.groups?.id;
+		const marker = id ? svg.querySelector<SVGMarkerElement>(`marker[id="${CSS.escape(id)}"]`) : null;
+		if (!id || !marker || marker.classList.contains('dim-change')) {
+			continue;
+		}
+		const copyId = `${id}-dim-${change}`;
+		let copy = svg.querySelector<SVGMarkerElement>(`marker[id="${CSS.escape(copyId)}"]`);
+		if (!copy) {
+			copy = marker.cloneNode(true) as SVGMarkerElement;
+			copy.id = copyId;
+			copy.classList.add('dim-change', `dim-change-${change}`);
+			fixMarkerSize(copy, width);
+			copy.querySelectorAll<SVGElement>('*').forEach(shape => {
+				shape.style.setProperty('stroke', 'var(--dim-change)', 'important');
+				shape.style.setProperty('fill', 'var(--dim-change)', 'important');
+			});
+			marker.after(copy);
+		}
+		arrow.setAttribute(attribute, `url(#${copyId})`);
+	}
+}
+
+/**
+ * Keeps a marker that scales with its arrow's stroke width (mermaid's default) at the size
+ * it has on an arrow `width` wide, whatever the arrow's width becomes.
+ */
+function fixMarkerSize(marker: SVGMarkerElement, width: number): void {
+	if (marker.getAttribute('markerUnits') === 'userSpaceOnUse') {
+		return;
+	}
+	const markerWidth = Number(marker.getAttribute('markerWidth') ?? 3);
+	const markerHeight = Number(marker.getAttribute('markerHeight') ?? 3);
+	if (!marker.hasAttribute('viewBox')) {
+		// Without a view box the marker's content is drawn one unit per stroke width; keep that.
+		marker.setAttribute('viewBox', `0 0 ${markerWidth} ${markerHeight}`);
+	}
+	marker.setAttribute('markerUnits', 'userSpaceOnUse');
+	marker.setAttribute('markerWidth', String(markerWidth * width));
+	marker.setAttribute('markerHeight', String(markerHeight * width));
 }
 
 /**
@@ -400,7 +464,7 @@ function visitSequence(svg: SVGSVGElement, diagramType: string, visit: DimElemen
 		}
 		const arrow = paired ? arrows[index] : undefined;
 		const target: DimNavigateTarget = { kind: 'member', node: '', member, memberKind: 'method', receiver: arrow && receiverOf(arrow, lifelines), diagramType };
-		visit(message, target, 'text');
+		visit(message, target, arrow ? 'label' : 'text');
 		if (arrow) {
 			visit(arrow, target, 'line');
 		}
@@ -435,13 +499,21 @@ function receiverOf(arrow: Element, lifelines: readonly { readonly name: string;
 
 /**
  * Edge labels, in any diagram: a state transition's trigger (`start()`), a call or
- * dependency edge's label. Each is a target for the code it names, if any.
+ * dependency edge's label. Each is a target for the code it names, if any, and so is
+ * the edge it labels: mermaid tags a label and its edge's path with the same `data-id`.
  */
 function visitEdgeLabels(svg: SVGSVGElement, diagramType: string, visit: DimElementVisitor): void {
 	svg.querySelectorAll('g.edgeLabel').forEach(label => {
 		const member = textOf(label);
-		if (member) {
-			visit(label, { kind: 'member', node: '', member, diagramType }, 'text');
+		if (!member) {
+			return;
+		}
+		const target: DimNavigateTarget = { kind: 'member', node: '', member, diagramType };
+		const id = label.querySelector('[data-id]')?.getAttribute('data-id');
+		const edge = id ? svg.querySelector(`path[data-edge][data-id="${CSS.escape(id)}"]`) : null;
+		visit(label, target, edge ? 'label' : 'text');
+		if (edge) {
+			visit(edge, target, 'line');
 		}
 	});
 }

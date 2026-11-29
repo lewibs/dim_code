@@ -6,7 +6,8 @@ import * as vscode from 'vscode';
 import { getMermaidEditorHtml, IDimStatusBanner } from './editorManager';
 import { DimGenerationStatus, DimGenerationStep } from './dimGenerate';
 import { dimFocusSymbol, IDimNavigateTarget, resolveDimNavigation } from './dimNavigate';
-import { IDimChange, IDimLink, IDimTestCase, parseDimDiff, parseDimReadme, parseDimRecord, parseDimTests } from './dimRecord';
+import { IDimChange, IDimLink, IDimTestCase, parseDimDiff, parseDimReadme, parseDimReadmeBase, parseDimRecord, parseDimTests } from './dimRecord';
+import { dimReadmeUri, IDimReadme, syncDimReadme, writeDimReadme } from './dimReadme';
 import { findDimUsers, IDimUser } from './dimUsedBy';
 import { acceptAllCommand, gitIndexFile, hasPendingChanges, rejectAllCommand } from './dimReview';
 import { Disposable } from './util/dispose';
@@ -72,6 +73,8 @@ interface IDimViewEntry {
 	readonly text?: string;
 	/** Set on the README view when the file has no overview yet. */
 	readonly placeholder?: boolean;
+	/** Set on the README view when it is kept in a Markdown file the user can edit in place. */
+	readonly editable?: boolean;
 	/** On the README view of a test file: its tests, shown as a table under the overview. */
 	readonly tests?: readonly IDimTestCase[];
 	/** On the README view: the files that import the file, listed under "Used By". */
@@ -91,6 +94,8 @@ interface IDimView {
 	readonly render: () => Promise<void>;
 	views: readonly IDimViewEntry[];
 	index: number;
+	/** The record's Markdown README as last read or saved, if it has one. */
+	readme?: IDimReadme;
 }
 
 /**
@@ -186,7 +191,13 @@ export class DimEditorProvider extends Disposable implements vscode.CustomReadon
 			render: async () => {
 				// A focused view describes one symbol, not the file, so only a whole file lists its users.
 				const [usedBy, pending] = await Promise.all([sourceFile && !sourceFile.fragment ? findDimUsers(sourceFile) : [], isPending()]);
-				view.views = recordUri ? await loadViews(recordUri, usedBy) : [buildReadmeView(undefined, undefined, usedBy)];
+				if (recordUri) {
+					const loaded = await loadViews(recordUri, usedBy);
+					view.views = loaded.views;
+					view.readme = loaded.readme;
+				} else {
+					view.views = [buildReadmeView(undefined, false, undefined, usedBy)];
+				}
 				// Show the type last selected for this source file (restored across hide/show
 				// and preserved across live re-renders); otherwise open on the always-present
 				// README overview, which is first.
@@ -210,8 +221,39 @@ export class DimEditorProvider extends Disposable implements vscode.CustomReadon
 		const updateReview = async () => {
 			webviewPanel.webview.postMessage({ type: 'dimReview', pending: await isPending() });
 		};
-		disposables.push(webviewPanel.webview.onDidReceiveMessage(async (message: { type?: string; target?: IDimNavigateTarget; accept?: boolean; uri?: string }) => {
-			if (message?.type === 'dimNavigate' && message.target) {
+		// Re-reads the Markdown README after it changed on disk (edited elsewhere, or deleted
+		// to get Dim's overview back) and updates the README view in place, so the page is
+		// not reloaded under the user.
+		const refreshReadme = async () => {
+			if (!recordUri) {
+				return;
+			}
+			const record = await readText(recordUri) ?? '';
+			const readme = await syncDimReadme(recordUri, parseDimReadme(record), parseDimReadmeBase(record));
+			if (readme?.body === view.readme?.body) {
+				return;
+			}
+			view.readme = readme;
+			const [current, ...diagrams] = view.views;
+			view.views = [buildReadmeView(readme?.body, true, current?.tests, current?.usedBy), ...diagrams];
+			webviewPanel.webview.postMessage({ type: 'dimReadmeText', text: readme?.body ?? '' });
+		};
+		disposables.push(webviewPanel.webview.onDidReceiveMessage(async (message: { type?: string; target?: IDimNavigateTarget; accept?: boolean; uri?: string; text?: string; href?: string }) => {
+			if (message?.type === 'dimSaveReadme' && recordUri && typeof message.text === 'string') {
+				// An edit in the README view. Saved under the file's own front matter, so a
+				// README Dim wrote now counts as edited and keeps the user's words.
+				const readme: IDimReadme = { body: message.text, frontMatter: view.readme?.frontMatter ?? '' };
+				view.readme = readme;
+				const [current, ...diagrams] = view.views;
+				view.views = [buildReadmeView(readme.body, true, current?.tests, current?.usedBy), ...diagrams];
+				try {
+					await writeDimReadme(recordUri, readme);
+				} catch (err) {
+					vscode.window.showErrorMessage(vscode.l10n.t("Dim: Couldn't save the README: {0}", err instanceof Error ? err.message : String(err)));
+				}
+			} else if (message?.type === 'dimOpenLink' && message.href) {
+				await openReadmeLink(message.href, recordUri ? dimReadmeUri(recordUri) : undefined);
+			} else if (message?.type === 'dimNavigate' && message.target) {
 				void this._navigateFromDiagram(key, message.target);
 			} else if (message?.type === 'dimOpenUser' && message.uri) {
 				// A file under the README's "Used By". Only a listed file is opened.
@@ -239,6 +281,9 @@ export class DimEditorProvider extends Disposable implements vscode.CustomReadon
 			const base = recordUri.path.substring(recordUri.path.lastIndexOf('/') + 1);
 			const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, base));
 			disposables.push(watcher, watcher.onDidChange(() => view.render()), watcher.onDidCreate(() => view.render()));
+			const readmeFile = dimReadmeUri(recordUri);
+			const readmeWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir, readmeFile.path.substring(readmeFile.path.lastIndexOf('/') + 1)));
+			disposables.push(readmeWatcher, readmeWatcher.onDidChange(refreshReadme), readmeWatcher.onDidCreate(refreshReadme), readmeWatcher.onDidDelete(refreshReadme));
 		}
 		let disposed = false;
 		// Edits to the file itself change what waits for review.
@@ -401,34 +446,75 @@ function isBigPictureRecord(uri: vscode.Uri): boolean {
 }
 
 /**
- * Builds the always-present README view from a record's stored overview. When the
- * record has none yet the view is an empty placeholder; the status banner fills it
- * while a generation run is in progress or has failed.
+ * Builds the always-present README view from the record's Markdown README. When there
+ * is none yet the view is an empty placeholder; the status banner fills it while a
+ * generation run is in progress or has failed.
+ *
+ * @param readme The README's Markdown.
+ * @param editable Whether the README is kept in a Markdown file the user can edit.
  */
-function buildReadmeView(readme: string | undefined, tests?: readonly IDimTestCase[], usedBy?: readonly IDimUser[]): IDimViewEntry {
-	if (readme && readme.length > 0) {
-		return { type: readmeViewType, label: vscode.l10n.t('README'), text: readme, tests, usedBy };
+function buildReadmeView(readme: string | undefined, editable: boolean, tests?: readonly IDimTestCase[], usedBy?: readonly IDimUser[]): IDimViewEntry {
+	if (readme && readme.trim().length > 0) {
+		return { type: readmeViewType, label: vscode.l10n.t('README'), text: readme, editable, tests, usedBy };
 	}
-	return { type: readmeViewType, label: vscode.l10n.t('README'), text: '', placeholder: true, tests, usedBy };
+	return { type: readmeViewType, label: vscode.l10n.t('README'), text: '', placeholder: true, editable, tests, usedBy };
+}
+
+/** Reads a file as text, or `undefined` when it is missing or unreadable. */
+async function readText(file: vscode.Uri): Promise<string | undefined> {
+	try {
+		return new TextDecoder().decode(await vscode.workspace.fs.readFile(file));
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Opens a link clicked in the README: a web or mail link in the browser, anything else
+ * as a path, relative to the README and then to the workspace folder.
+ *
+ * @param href The link's target as written in the Markdown.
+ * @param readmeFile The README file the link is in.
+ */
+async function openReadmeLink(href: string, readmeFile: vscode.Uri | undefined): Promise<void> {
+	if (/^(?:https?|mailto):/i.test(href)) {
+		await vscode.env.openExternal(vscode.Uri.parse(href));
+		return;
+	}
+	const path = decodeURIComponent(href.replace(/[?#].*$/, ''));
+	if (!path) {
+		return;
+	}
+	const folder = readmeFile ? vscode.workspace.getWorkspaceFolder(readmeFile)?.uri : vscode.workspace.workspaceFolders?.[0]?.uri;
+	const candidates = path.startsWith('/')
+		? [vscode.Uri.file(path), ...(folder ? [vscode.Uri.joinPath(folder, path)] : [])]
+		: [...(readmeFile ? [vscode.Uri.joinPath(readmeFile, '..', path)] : []), ...(folder ? [vscode.Uri.joinPath(folder, path)] : [])];
+	for (const candidate of candidates) {
+		try {
+			await vscode.workspace.fs.stat(candidate);
+		} catch {
+			continue;
+		}
+		// A code file opens in Dim's viewer, its default editor; anything else as usual.
+		await vscode.commands.executeCommand('vscode.open', candidate);
+		return;
+	}
+	vscode.window.setStatusBarMessage(vscode.l10n.t("Dim: Couldn't find \"{0}\".", href), 4000);
 }
 
 /**
  * Reads a `.dim` record into the list of views the editor can switch between: the
- * README overview first (always present), then one view per diagram the record
- * holds. Returns just the README (with its default message) when the record is
- * missing or unreadable.
+ * README first (always present, from the record's Markdown README, see
+ * {@link syncDimReadme}), then one view per diagram the record holds. Returns just the
+ * README when the record is missing or unreadable.
  */
-async function loadViews(recordUri: vscode.Uri, usedBy: readonly IDimUser[]): Promise<IDimViewEntry[]> {
-	let content: string | undefined;
-	try {
-		content = new TextDecoder().decode(await vscode.workspace.fs.readFile(recordUri));
-	} catch {
-		content = undefined;
-	}
-	const readme = content !== undefined ? parseDimReadme(content) : undefined;
+async function loadViews(recordUri: vscode.Uri, usedBy: readonly IDimUser[]): Promise<{ views: IDimViewEntry[]; readme: IDimReadme | undefined }> {
+	const content = await readText(recordUri);
+	const readme = await syncDimReadme(recordUri, content !== undefined ? parseDimReadme(content) : undefined, content !== undefined ? parseDimReadmeBase(content) : undefined);
 	const tests = content !== undefined ? parseDimTests(content) : undefined;
 	const diagrams = content !== undefined ? parseDimRecord(content) : [];
 	const isNew = content !== undefined && !!parseDimDiff(content)?.isNew;
 	// A new file is wholly added, its tests included, as its diagrams are.
-	return [buildReadmeView(readme, isNew ? tests?.map(test => ({ ...test, change: 'added' as const })) : tests, usedBy), ...diagrams.map(d => ({ type: d.type, label: d.label, mermaid: d.mermaid, links: d.links, changes: d.changes, isNew }))];
+	const views = [buildReadmeView(readme?.body, true, isNew ? tests?.map(test => ({ ...test, change: 'added' as const })) : tests, usedBy), ...diagrams.map(d => ({ type: d.type, label: d.label, mermaid: d.mermaid, links: d.links, changes: d.changes, isNew }))];
+	return { views, readme };
 }
