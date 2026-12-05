@@ -156,7 +156,7 @@ ${skillsHint}
 
 Output rules:
 - "readme" is Markdown (prose, with `code` for identifiers; no headings). Start with one or two sentences on what the changes do as a whole. Then a paragraph on the surrounding code they fit into: what starts the flow, which parts take part, and where it ends. Then a short paragraph per area of change saying what changed, why it matters, and what it affects around it, naming the real classes and functions. End with a "Files:" bullet list of each changed file (workspace-relative path in `code`), with a few words on what changed in it.
-- Each diagram has "type" (the catalog's Mermaid keyword, e.g. "stateDiagram"), "label" (the catalog's label for that kind), "mermaid" (valid Mermaid source beginning with its keyword) and "links".
+- Each diagram has "type" (the catalog's Type, e.g. "stateDiagram" or "architecture"), "label" (the catalog's label for that kind), "mermaid" (valid Mermaid source beginning with its keyword; "flowchart" for an Architecture view) and "links". When the changes span several components, lead with an Architecture view of them.
 - "links" maps every box, member, participant and message drawn to its code: {"label": ..., "symbol": ..., "kind": "class"|"function"|"attribute"|"file", "file": "<workspace-relative path>", "detail": "<one sentence on what it does, or for a changed element, what the change does>"}.
 - Mark the changes as the skill's "Showing changes" section says: a "changes" list on each diagram naming every added, changed and removed element, and each removed element kept drawn inside "%% dim:removed" / "%% dim:end" lines. Elements of a new file are "added". Context elements get no marks.
 - Output ONLY the JSON object, no markdown fences and no prose outside it, shaped like:

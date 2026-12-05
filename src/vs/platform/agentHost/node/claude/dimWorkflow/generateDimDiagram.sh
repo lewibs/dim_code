@@ -318,7 +318,7 @@ fi
 if [ -z "$skillGeneral" ]; then
 	# Degraded fallback when the skill files are missing (e.g. a stale plugin install):
 	# describe the kinds inline so the model can still pick a sensible view.
-	skillGeneral="Choose from these kinds (mermaid keyword = label): classDiagram = Structure, sequenceDiagram = Sequence, flowchart = Logic, stateDiagram = States, erDiagram = Data. Draw every kind that applies to the code, each inclusive of everything the code touches: every type, function, field, collaborator and call. Never invent a box for something the code does not declare, and put each member (injected services included) on the type that declares it. When the file is standalone functions + interfaces, prefer a Structure view of the whole module (its interfaces + functions with call edges), not a flowchart of one function. Base every diagram on THIS code using its real identifiers, and read the definitions of the types it references to draw them whole instead of leaving empty boxes. Draw every element whole: a box lists ALL its members, a routine shows ALL its branches and calls, a state diagram ALL values and transitions. Keep diagrams readable by drawing fewer elements, never by leaving parts of an element out."
+	skillGeneral="Choose from these kinds (type = label): architecture = Architecture (a flowchart with one subgraph per component, file.symbol nodes and numbered edges, for code that crosses components), classDiagram = Structure, sequenceDiagram = Sequence, flowchart = Logic, stateDiagram = States, erDiagram = Data. Draw every kind that applies to the code, each inclusive of everything the code touches: every type, function, field, collaborator and call. Never invent a box for something the code does not declare, and put each member (injected services included) on the type that declares it. When the file is standalone functions + interfaces, prefer a Structure view of the whole module (its interfaces + functions with call edges), not a flowchart of one function. Base every diagram on THIS code using its real identifiers, and read the definitions of the types it references to draw them whole instead of leaving empty boxes. Draw every element whole: a box lists ALL its members, a routine shows ALL its branches and calls, a state diagram ALL values and transitions. Keep diagrams readable by drawing fewer elements, never by leaving parts of an element out."
 fi
 
 # Parse the kinds table in SKILL.md for the allowed-label list and to pull in each kind's
@@ -472,9 +472,9 @@ For the kind(s) you choose, follow that kind's skill below (match the catalog la
 ${skillSections}
 Output rules:
 ${readmeRule}
-- "type" MUST be exactly the catalog's Mermaid keyword for the kind (e.g. "stateDiagram", even though its source begins "stateDiagram-v2").
+- "type" MUST be exactly the catalog's Type for the kind (e.g. "stateDiagram", even though its source begins "stateDiagram-v2"; "architecture", even though its source begins "flowchart").
 - "label" MUST be exactly one of: ${catalogLabels} (matching the type you chose).
-- "mermaid" MUST be valid Mermaid source beginning with the diagram's keyword.
+- "mermaid" MUST be valid Mermaid source beginning with the diagram's keyword ("flowchart" for an Architecture view).
 - "diagrams" holds at least one diagram: every kind that applies to the code, several of one kind when one would be too large to read. Together they cover everything the code declares and touches; never leave an element out.
 - Each diagram has a "links" list that maps every box, member, participant and message it draws to the code it stands for, as the skill's links section describes. "file" is the workspace-relative path: "$REL" for this file's own symbols, and the path you read each other definition from for its symbols.
 - Output ONLY a JSON object, no markdown fences and no prose outside it, shaped EXACTLY like (note the leading "{"):

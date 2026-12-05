@@ -5,16 +5,23 @@
 
 /**
  * The kinds of mermaid diagram a Dim `.dim` record can hold. The string value of
- * each member is the mermaid keyword that opens such a diagram, so it doubles as
- * the stored `type` tag in a `.dim` record and as the token used to infer a
- * diagram's kind from raw mermaid source (see {@link inferDimDiagramType}).
+ * each member is the stored `type` tag in a `.dim` record. For every kind but
+ * {@link DimDiagramType.Architecture} it is also the mermaid keyword that opens such a
+ * diagram, and so the token used to infer a diagram's kind from raw mermaid source
+ * (see {@link inferDimDiagramType}).
  */
 export const enum DimDiagramType {
+	/**
+	 * Architecture diagram — the components a feature or flow spans and what flows
+	 * between them. Its source is a `flowchart` (one subgraph per component, numbered
+	 * edges), so it is only ever known from its stored tag, never inferred.
+	 */
+	Architecture = 'architecture',
 	/** UML class diagram — the structural view of code. */
 	Class = 'classDiagram',
 	/** Sequence diagram — the behavioral view: who calls whom, in order. */
 	Sequence = 'sequenceDiagram',
-	/** Flowchart — control flow within a routine, or a high-level component graph. */
+	/** Flowchart — control flow within a single routine. */
 	Flowchart = 'flowchart',
 	/** State diagram — a class's stateful parameter: a field/property whose value moves through a fixed set of modes. */
 	StatefulParameter = 'stateDiagram',
@@ -27,10 +34,11 @@ export const enum DimDiagramType {
  * array because {@link DimDiagramType} is a `const enum` and so has no runtime
  * `Object.values`. Which kinds exist and when to use each is owned by the kinds table
  * in the diagram-writing skill `sessions/skills/diagram-writing/SKILL.md` that the
- * generator reads; this array mirrors its keywords for TypeScript, and a drift test
+ * generator reads; this array mirrors its Type column for TypeScript, and a drift test
  * keeps the two identical, so a kind can never be added to one without the other.
  */
 export const dimDiagramTypes: readonly DimDiagramType[] = [
+	DimDiagramType.Architecture,
 	DimDiagramType.Class,
 	DimDiagramType.Sequence,
 	DimDiagramType.Flowchart,
@@ -72,6 +80,7 @@ export function inferDimDiagramType(mermaid: string): DimDiagramType {
  */
 export function dimDiagramLabel(type: string): string {
 	switch (type) {
+		case DimDiagramType.Architecture: return "Architecture";
 		case DimDiagramType.Class: return "Structure";
 		case DimDiagramType.Sequence: return "Sequence";
 		case DimDiagramType.Flowchart: return "Logic";
