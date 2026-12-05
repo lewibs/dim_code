@@ -11,7 +11,7 @@ Dim gives every source file its own `.dim` record (an overview and diagrams of t
 
 Make one only if both of these are true:
 
-1. The user is asking how something works, fits together or flows, and the answer could be shown as a diagram of any kind (structure, sequence, flowchart, states, data).
+1. The user is asking how something works, fits together or flows, and the answer could be shown as a diagram of any kind (architecture, structure, sequence, flowchart, states, data).
 2. No single existing file answers it well. If one file does (for example a service that owns the whole flow, or an existing doc with a diagram), **don't** make a big picture. Open that file for the user instead (see the `open-files` skill). Its own Dim view already shows its diagrams.
 
 The question doesn't have to say "how does X work". These all count:
@@ -62,7 +62,8 @@ The record is JSON, the same format as a per-file record, without `source`, `sou
 }
 ```
 
-- **`diagrams`**: as many as genuinely help, usually one or two. Each needs a `type` (one of `classDiagram`, `sequenceDiagram`, `flowchart`, `stateDiagram`, `erDiagram`), a `label` (`Structure`, `Sequence`, `Logic`, `States` or `Data`, matching the type), and `mermaid` source. Pick the kind and draw it following the `diagram-writing` skill and its per-kind files. Use the code's real identifiers.
+- **`diagrams`**: as many as genuinely help, usually one to three. Each needs a `type` (one of `architecture`, `classDiagram`, `sequenceDiagram`, `flowchart`, `stateDiagram`, `erDiagram`), a `label` (`Architecture`, `Structure`, `Sequence`, `Logic`, `States` or `Data`, matching the type), and `mermaid` source. Pick the kind and draw it following the `diagram-writing` skill and its per-kind files. Use the code's real identifiers.
+- **Lead with an Architecture view** whenever the answer spans components: a record about how something works, fits together or flows across files almost always does. Its `type` is `architecture` and `label` is `Architecture`, while its `mermaid` begins with `flowchart` (one subgraph per component, `file.symbol` nodes, stores as cylinders, numbered edges; see the `diagram-writing` skill's `architecture.md`). Never file that component-and-numbered-edges drawing under `flowchart`/`Logic`, which is only for one routine's branching. Follow it with a Sequence for the order of calls, or States for a lifecycle, when those help.
 - **`links`**: these are what make the diagram useful across files. Add an entry for every box, participant and call drawn, each with its workspace-relative `file`, so a click opens that file's own Dim view. `kind` is `class`, `function`, `attribute` or `file` (use `file` for a box that stands for a whole module). A link can also name the `view` it opens on (`readme`, a diagram type, or `raw`) and, with `line` and `endLine`, the exact lines it points at, which open raw with those lines selected. Give each link a `detail`: one sentence on what the element does, shown in a card when the pointer rests on it. See the `diagram-writing` skill's links section.
 
 Read the code before you draw. Every name in the diagram must exist, and every `file` must be a real path. Check that the record's JSON is valid (for example with `python3 -m json.tool <file>`) before opening it.

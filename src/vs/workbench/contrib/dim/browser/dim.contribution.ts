@@ -131,6 +131,7 @@ const dimDiagramTypeOrder: readonly DimDiagramType[] = dimDiagramTypes;
 /** Localized title for each diagram kind's view in the picker. */
 function dimViewTitle(type: DimDiagramType): string {
 	switch (type) {
+		case DimDiagramType.Architecture: return localize('dim.view.architecture', "Architecture");
 		case DimDiagramType.Class: return localize('dim.view.structure', "Structure");
 		case DimDiagramType.Sequence: return localize('dim.view.sequence', "Sequence");
 		case DimDiagramType.Flowchart: return localize('dim.view.logic', "Logic");
@@ -178,6 +179,7 @@ const PREVIOUS_VIEW_COMMAND_ID = 'dim.view.previous';
 const dimViewCommands = [
 	{ id: README_COMMAND_ID, title: localize2('dim.showReadme', "Show README") },
 	{ id: RAW_COMMAND_ID, title: localize2('dim.showRaw', "Show Raw") },
+	{ id: diagramCommandId(DimDiagramType.Architecture), title: localize2('dim.showArchitecture', "Show Architecture") },
 	{ id: diagramCommandId(DimDiagramType.Class), title: localize2('dim.showStructure', "Show Structure") },
 	{ id: diagramCommandId(DimDiagramType.Sequence), title: localize2('dim.showSequence', "Show Sequence") },
 	{ id: diagramCommandId(DimDiagramType.Flowchart), title: localize2('dim.showLogic', "Show Logic") },

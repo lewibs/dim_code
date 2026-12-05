@@ -90,9 +90,9 @@ const dimLinkKinds: readonly DimLinkKind[] = ['class', 'function', 'attribute', 
  * A view of the Dim viewer a link can open on: `raw` (the file in the text editor), the
  * `readme` overview, or one of the record's diagrams.
  */
-export type DimLinkView = 'raw' | 'readme' | 'classDiagram' | 'sequenceDiagram' | 'flowchart' | 'stateDiagram' | 'erDiagram';
+export type DimLinkView = 'raw' | 'readme' | 'architecture' | 'classDiagram' | 'sequenceDiagram' | 'flowchart' | 'stateDiagram' | 'erDiagram';
 
-const dimLinkViews: readonly DimLinkView[] = ['raw', 'readme', 'classDiagram', 'sequenceDiagram', 'flowchart', 'stateDiagram', 'erDiagram'];
+const dimLinkViews: readonly DimLinkView[] = ['raw', 'readme', 'architecture', 'classDiagram', 'sequenceDiagram', 'flowchart', 'stateDiagram', 'erDiagram'];
 
 /** A 1-based line number, or `undefined` when the value is not one. */
 function parseLine(raw: unknown): number | undefined {
@@ -153,10 +153,11 @@ function parseLinks(raw: unknown): IDimLink[] {
 const fallbackLabel = 'Diagram';
 
 /** The catalog's diagram types. Mirrors `dimDiagramTypes` in `dimDiagramTypes.ts`. */
-const knownTypes: readonly string[] = ['classDiagram', 'sequenceDiagram', 'flowchart', 'stateDiagram', 'erDiagram'];
+const knownTypes: readonly string[] = ['architecture', 'classDiagram', 'sequenceDiagram', 'flowchart', 'stateDiagram', 'erDiagram'];
 
 function labelForType(type: string): string {
 	switch (type) {
+		case 'architecture': return 'Architecture';
 		case 'classDiagram': return 'Structure';
 		case 'sequenceDiagram': return 'Sequence';
 		case 'flowchart': return 'Logic';
